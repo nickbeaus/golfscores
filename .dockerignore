@@ -1,0 +1,8 @@
+.env
+*.sqlite*
+*.bak
+data/
+tests/
+README.md
+.git
+.github/
