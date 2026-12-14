@@ -6,11 +6,11 @@ require __DIR__ . '/../includes/bootstrap.php';
 require __DIR__ . '/../includes/layout.php';
 require __DIR__ . '/../includes/import.php';
 
-start_user_session();
 if (user_count($pdo) > 0) {
     header('Location: login.php');
     exit;
 }
+csrf_token(); // sets the form's token cookie now, before any output
 
 $errors = [];
 $username = '';

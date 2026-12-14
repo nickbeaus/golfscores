@@ -29,6 +29,9 @@ define('TRUSTED_PROXIES', array_values(array_filter(array_map('trim', explode(',
 // Long sessions on purpose: phones stay signed in between rounds, so offline scores can upload.
 const SESSION_IDLE_TIMEOUT = 30 * 86400;      // logged out after 30 days without use
 const SESSION_ABSOLUTE_TIMEOUT = 180 * 86400; // and always after 180 days
-const LOGIN_MAX_FAILURES = 5;                 // failures allowed per IP or per username...
+const SESSION_COOKIE = 'golf_session';
+const CSRF_COOKIE = 'golf_csrf';              // form token on the login and setup pages, before logging in
+const CSRF_COOKIE_LIFETIME = 2 * 3600;        // so a login form left open for 2 hours still works
+const LOGIN_MAX_FAILURES = 5;                // failures allowed per IP or per username...
 const LOGIN_LOCKOUT_SECONDS = 900;            // ...within this many seconds (15 minutes)
 const PASSWORD_MIN_LENGTH = 10;

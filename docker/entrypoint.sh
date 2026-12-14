@@ -9,6 +9,9 @@ if [ ! -w /data ]; then
     exit 1
 fi
 mkdir -p /data/sessions
+# Remove sessions without a login that are over an hour old. Version 1.0.0 saved one for
+# every logged-out visit and health check; signed-in phones and browsers are untouched.
+find /data/sessions -type f -name 'sess_*' -mmin +60 -print0 | xargs -0 -r grep -L user_id | xargs -r rm -f
 php /app/bin/migrate.php
 
 exec "$@"

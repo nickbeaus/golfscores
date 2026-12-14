@@ -2,7 +2,6 @@
 require __DIR__ . '/../includes/bootstrap.php';
 require __DIR__ . '/../includes/layout.php';
 
-start_user_session();
 if (user_count($pdo) === 0) {
     header('Location: setup.php');
     exit;
@@ -12,6 +11,7 @@ if (current_user()) {
     header('Location: ' . $next);
     exit;
 }
+csrf_token(); // sets the form's token cookie now, before any output
 
 $error = '';
 $username = '';

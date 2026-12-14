@@ -104,7 +104,7 @@ function start_user_session() {
     if (session_status() === PHP_SESSION_ACTIVE) {
         return;
     }
-    session_name('golf_session');
+    session_name(SESSION_COOKIE);
     session_set_cookie_params([
         // A lasting cookie (not "until the browser closes"), so home-screen apps on phones stay signed in.
         'lifetime' => SESSION_IDLE_TIMEOUT,
@@ -119,6 +119,22 @@ function start_user_session() {
 }
 
 /**
+ * Opens the session only if this browser already has a session cookie, and returns whether
+ * one is open. Opening a session saves a file in /data/sessions (kept for 30 days), so
+ * logged-out visitors, bots and health checks must never start one: only logging in does.
+ */
+function resume_user_session() {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        return true;
+    }
+    if (empty($_COOKIE[SESSION_COOKIE])) {
+        return false;
+    }
+    start_user_session();
+    return true;
+}
+
+/**
  * The logged-in user's row (id, username, role, ...), or null.
  * Checks the timeouts, and that the account still exists with an unchanged password.
  */
@@ -128,10 +144,13 @@ function current_user() {
     if ($user !== false) {
         return $user;
     }
-    start_user_session();
     $user = null;
+    if (!resume_user_session()) {
+        return null;
+    }
     $id = $_SESSION['user_id'] ?? null;
     if (!$id) {
+        end_user_session(); // a leftover cookie without a login: remove its file and the cookie
         return null;
     }
     $now = time();
@@ -179,7 +198,9 @@ function refresh_user_session(PDO $pdo, $user_id) {
 }
 
 function end_user_session() {
-    start_user_session();
+    if (!resume_user_session()) {
+        return; // nothing to sign out of
+    }
     $_SESSION = [];
     $params = session_get_cookie_params();
     setcookie(session_name(), '', [
@@ -269,12 +290,40 @@ function setup_code_matches(PDO $pdo, $entered) {
 
 // --- CSRF ---
 
+/**
+ * The CSRF token for forms and JSON requests. Logged in, it's kept in the session.
+ * Logged out (the login and setup pages), it's kept in a short-lived cookie instead, so
+ * showing the login form doesn't create a session file. Pages with a logged-out form
+ * must call this before any output, so the cookie can still be set.
+ */
 function csrf_token() {
-    start_user_session();
-    if (empty($_SESSION['csrf_token'])) {
-        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    if (current_user()) {
+        if (empty($_SESSION['csrf_token'])) {
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        }
+        return $_SESSION['csrf_token'];
     }
-    return $_SESSION['csrf_token'];
+    static $token = null;
+    if ($token === null) {
+        $token = logged_out_csrf_cookie();
+        if ($token === null) {
+            $token = bin2hex(random_bytes(32));
+            setcookie(CSRF_COOKIE, $token, [
+                'expires'  => time() + CSRF_COOKIE_LIFETIME,
+                'path'     => '/',
+                'secure'   => is_https(),
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        }
+    }
+    return $token;
+}
+
+/** The logged-out CSRF cookie's token, if this browser sent a well-formed one. */
+function logged_out_csrf_cookie() {
+    $token = $_COOKIE[CSRF_COOKIE] ?? '';
+    return is_string($token) && preg_match('/^[0-9a-f]{64}$/', $token) ? $token : null;
 }
 
 /** Hidden form field carrying the CSRF token. Add to every POST form. */
@@ -288,7 +337,8 @@ function verify_csrf($json = false) {
         return;
     }
     $sent = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
-    if (!is_string($sent) || empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $sent)) {
+    $expected = current_user() ? ($_SESSION['csrf_token'] ?? '') : (logged_out_csrf_cookie() ?? '');
+    if (!is_string($sent) || $expected === '' || !hash_equals($expected, $sent)) {
         http_response_code(403);
         if ($json) {
             exit(json_encode(['ok' => false, 'error' => 'csrf']));
@@ -304,7 +354,6 @@ function verify_csrf($json = false) {
  */
 function require_login($json = false) {
     global $pdo;
-    start_user_session();
     header('Cache-Control: no-store');
     if (user_count($pdo) === 0) {
         if ($json) {
